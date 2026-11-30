@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finalizar compra · Rodrigo Padilha</title>
+<link rel="icon" href="assets/logo-preto.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Righteous&family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/estilo.css">
+<script src="config.js"></script>
+<script src="assets/app.js"></script>
+</head>
+<body>
+<main class="conteudo">
+  <a class="rotulo leve" id="voltar" href="index.html" style="text-decoration:none">← Voltar às fotos</a>
+  <div class="secao-titulo" style="margin-top:14px"><h2><span class="ponto"></span>Finalizar compra</h2><span class="leve" id="evNome"></span></div>
+
+  <div class="check" id="etapaDados">
+    <div class="painel-branco">
+      <span class="rotulo"><span class="num">1</span>Suas fotos</span>
+      <div class="mini" id="mini"></div>
+      <div class="upsell oculto" id="upsell"></div>
+      <table class="tabela">
+        <thead><tr><th>Item</th><th class="dir">Valor</th></tr></thead>
+        <tbody id="linhas"></tbody>
+        <tfoot><tr><td>Total</td><td class="dir" id="total"></td></tr></tfoot>
+      </table>
+    </div>
+    <form class="painel-branco" id="form">
+      <span class="rotulo"><span class="num">2</span>Seus dados</span>
+      <div style="height:14px"></div>
+      <div class="campo"><label for="nome">Nome completo</label><input id="nome" required autocomplete="name"></div>
+      <div class="campo"><label for="whats">WhatsApp</label><input id="whats" required inputmode="tel" autocomplete="tel" placeholder="(99) 99999-9999"></div>
+      <div class="campo"><label for="email">E-mail (opcional)</label><input id="email" type="email" autocomplete="email"></div>
+      <div class="campo"><label for="obs">Observação (opcional)</label><textarea id="obs" rows="2" placeholder="Ex.: número de peito, nome da criança…"></textarea></div>
+      <button class="btn btn-verm" style="width:100%" id="gerar">Gerar Pix</button>
+      <p class="leve" style="font-size:13px;margin:12px 0 0">As fotos são liberadas em alta resolução, sem marca d'água, depois da confirmação do pagamento.</p>
+    </form>
+  </div>
+
+  <div class="check oculto" id="etapaPix">
+    <div class="painel-branco" id="pixArea"></div>
+    <div class="painel-branco">
+      <span class="rotulo"><span class="num">3</span>Resumo do pedido</span>
+      <div class="mini" id="mini2"></div>
+      <p class="leve" id="resumo2"></p>
+    </div>
+  </div>
+</main>
+
+<script>
+montarTopo();
+montarRodape();
+const slug = params.get('e');
+let EV, CAR;
+carregarEvento(slug).then(ev => {
+  EV = ev; CAR = lerCarrinho(slug);
+  $('#evNome').textContent = ev.nome;
+  $('#voltar').href = `evento.html?e=${encodeURIComponent(slug)}`;
+  const salvo = storage('rp_cliente') || {};
+  $('#nome').value = salvo.nome || ''; $('#whats').value = salvo.whatsapp || ''; $('#email').value = salvo.email || '';
+  desenhar();
+}).catch(() => { $('#etapaDados').innerHTML = '<div class="vazio">Evento não encontrado.</div>'; });
+
+function selecionadas() { return CAR.todas ? EV.fotos : EV.fotos.filter(f => CAR.fotos.includes(f.c)); }
+function desenhar() {
+  const fotos = selecionadas();
+  if (!fotos.length) { $('#etapaDados').innerHTML = `<div class="vazio" style="grid-column:1/-1">Seu carrinho está vazio. <a href="evento.html?e=${encodeURIComponent(slug)}">Escolher fotos</a></div>`; return; }
+  const p = calcularPreco(EV, fotos.length, CAR.todas);
+  $('#mini').innerHTML = fotos.slice(0, 40).map(f => `<div><img src="eventos/${encodeURIComponent(slug)}/${f.t}" alt=""><button type="button" data-c="${esc(f.c)}" aria-label="Remover">×</button></div>`).join('') + (fotos.length > 40 ? `<div style="display:grid;place-items:center;font-family:var(--titulo)">+${fotos.length - 40}</div>` : '');
+  $('#linhas').innerHTML = p.todas
+    ? `<tr><td>Todas as fotos do evento (${p.qtd})</td><td class="dir">${moeda(p.subtotal)}</td></tr><tr><td>Desconto do pacote</td><td class="dir">− ${moeda(p.desconto)}</td></tr>`
+    : `<tr><td>${p.qtd} foto${p.qtd > 1 ? 's' : ''} × ${moeda(EV.preco)}</td><td class="dir">${moeda(p.subtotal)}</td></tr>${p.pct ? `<tr><td>Desconto progressivo (${p.pct}%)</td><td class="dir">− ${moeda(p.desconto)}</td></tr>` : ''}`;
+  $('#total').textContent = moeda(p.total);
+  const u = $('#upsell');
+  if (EV.pacoteTodas && !p.todas && EV.fotos.length > fotos.length) {
+    u.classList.remove('oculto');
+    u.innerHTML = `<div><b>Leve todas as ${EV.fotos.length} fotos</b><div class="leve" style="color:#ccc;font-size:14px">por ${moeda(EV.pacoteTodas)} (+${moeda(Math.max(0, EV.pacoteTodas - p.total))})</div></div><button type="button" class="btn btn-verm" style="margin-left:auto" id="levarTodas">Quero todas</button>`;
+    $('#levarTodas').onclick = () => { CAR.todas = true; salvarCarrinho(slug, CAR); desenhar(); };
+  } else u.classList.add('oculto');
+}
+$('#mini').addEventListener('click', e => {
+  const b = e.target.closest('button[data-c]'); if (!b) return;
+  if (CAR.todas) { CAR.todas = false; CAR.fotos = EV.fotos.map(f => f.c); }
+  CAR.fotos = CAR.fotos.filter(c => c !== b.dataset.c); salvarCarrinho(slug, CAR); desenhar();
+});
+$('#whats').addEventListener('input', e => {
+  let d = e.target.value.replace(/\D/g, '').slice(0, 11);
+  e.target.value = d.length > 6 ? `(${d.slice(0, 2)}) ${d.slice(2, d.length - 4)}-${d.slice(-4)}` : d.length > 2 ? `(${d.slice(0, 2)}) ${d.slice(2)}` : d;
+});
+$('#form').addEventListener('submit', async e => {
+  e.preventDefault();
+  if ($('#whats').value.replace(/\D/g, '').length < 10) { toast('Confira o número do WhatsApp com DDD.'); return; }
+  const fotos = selecionadas(); const p = calcularPreco(EV, fotos.length, CAR.todas);
+  const pedido = {
+    id: novoIdPedido(), criado: new Date().toISOString(), status: 'AGUARDANDO',
+    slug, evento: EV.nome, data: EV.data,
+    fotos: fotos.map(f => f.c), qtd: fotos.length, todas: !!p.todas,
+    subtotal: p.subtotal, desconto: p.desconto, total: p.total,
+    nome: $('#nome').value.trim(), whatsapp: $('#whats').value.replace(/\D/g, ''), email: $('#email').value.trim(), obs: $('#obs').value.trim()
+  };
+  storage('rp_cliente', { nome: pedido.nome, whatsapp: $('#whats').value, email: pedido.email });
+  guardarPedido(pedido);
+  $('#gerar').disabled = true;
+  enviarPedidoPlanilha(pedido);              // registra na planilha (se configurada), sem travar a tela
+  salvarCarrinho(slug, { fotos: [], todas: false });
+  $('#etapaDados').classList.add('oculto'); $('#etapaPix').classList.remove('oculto');
+  $('#mini2').innerHTML = fotos.slice(0, 24).map(f => `<div><img src="eventos/${encodeURIComponent(slug)}/${f.t}" alt=""></div>`).join('');
+  $('#resumo2').textContent = `${pedido.qtd} foto${pedido.qtd > 1 ? 's' : ''} · ${EV.nome} · ${pedido.nome}`;
+  await mostrarPix($('#pixArea'), pedido);
+  scrollTo({ top: 0, behavior: 'smooth' });
+});
+</script>
+</body>
+</html>

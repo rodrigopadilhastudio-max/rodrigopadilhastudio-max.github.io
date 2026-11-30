@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fotos de eventos · Rodrigo Padilha</title>
+<meta name="description" content="Encontre e compre suas fotos dos eventos fotografados por Rodrigo Padilha. Pagamento por Pix.">
+<link rel="icon" href="assets/logo-preto.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Righteous&family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/estilo.css">
+<script src="config.js"></script>
+<script src="assets/app.js"></script>
+</head>
+<body>
+<section class="heroi">
+  <div class="heroi-in">
+    <div>
+      <span class="rotulo">Fotografia &amp; produção audiovisual</span>
+      <h1>Encontre suas<br>fotos do evento</h1>
+      <p>Escolha suas fotos favoritas, pague no Pix e receba tudo em alta qualidade, sem marca d'água.</p>
+      <div class="passos">
+        <div><b>1</b>Encontre o evento</div>
+        <div><b>2</b>Escolha suas fotos</div>
+        <div><b>3</b>Pague no Pix e receba</div>
+      </div>
+    </div>
+    <form class="busca" id="busca" role="search">
+      <input id="q" type="search" placeholder="Nome do evento, cidade ou data" aria-label="Buscar evento">
+      <button>Buscar</button>
+    </form>
+  </div>
+</section>
+
+<main class="conteudo">
+  <div class="secao-titulo"><h2><span class="ponto"></span>Eventos</h2><span class="leve" id="contagem"></span></div>
+  <div class="grade-eventos" id="lista"></div>
+</main>
+
+<script>
+montarTopo();
+montarRodape();
+let EVENTOS = [];
+function desenhar(filtro = '') {
+  const f = semAcento(filtro).toLowerCase();
+  const lista = EVENTOS.filter(e => !e.oculto).filter(e => !f || semAcento(`${e.nome} ${e.local} ${e.cidade} ${dataBR(e.data)} ${e.data}`).toLowerCase().includes(f));
+  $('#contagem').textContent = lista.length ? `${lista.length} evento${lista.length > 1 ? 's' : ''}` : '';
+  $('#lista').innerHTML = lista.length ? lista.map(e => `
+    <a class="card-evento" href="evento.html?e=${encodeURIComponent(e.slug)}">
+      <div class="capa" style="background-image:url('eventos/${encodeURIComponent(e.slug)}/${e.capa || ''}')"><span class="qtd">${e.qtdFotos} fotos</span></div>
+      <div class="info">
+        <h3>${esc(e.nome)}</h3>
+        <div class="meta"><span>${esc(dataBR(e.data))}</span><span>${esc([e.local, e.cidade].filter(Boolean).join(' · '))}</span></div>
+      </div>
+    </a>`).join('') : `<div class="vazio" style="grid-column:1/-1">${f ? 'Nenhum evento encontrado para essa busca.' : 'Nenhum evento publicado ainda.'}</div>`;
+}
+carregarEventos().then(l => { EVENTOS = l.sort((a, b) => (b.data || '').localeCompare(a.data || '')); desenhar(params.get('q') || ''); })
+  .catch(() => { $('#lista').innerHTML = '<div class="vazio" style="grid-column:1/-1">Não foi possível carregar os eventos.</div>'; });
+$('#busca').addEventListener('submit', e => { e.preventDefault(); desenhar($('#q').value); });
+$('#q').addEventListener('input', e => desenhar(e.target.value));
+</script>
+</body>
+</html>

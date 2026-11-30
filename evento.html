@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evento · Rodrigo Padilha</title>
+<link rel="icon" href="assets/logo-preto.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Righteous&family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/estilo.css">
+<script src="config.js"></script>
+<script src="assets/app.js"></script>
+</head>
+<body>
+<section class="ev-topo">
+  <div class="ev-topo-in">
+    <div>
+      <a class="ev-voltar" href="index.html">← Todos os eventos</a>
+      <h1 id="evNome">Carregando…</h1>
+      <div class="ev-meta" id="evMeta"></div>
+    </div>
+    <div class="ev-acoes">
+      <button class="btn btn-fantasma" id="compartilhar">Compartilhar</button>
+    </div>
+  </div>
+</section>
+
+<main class="conteudo" style="padding-top:0">
+  <div class="facial" id="facial">
+    <div class="icone" id="iconeRosto"></div>
+    <div>
+      <h3>Encontre suas fotos pelo rosto</h3>
+      <p>Tire uma selfie ou envie uma foto do seu rosto. A foto não é enviada para lugar nenhum: a busca acontece no seu celular.</p>
+    </div>
+    <div class="acoes">
+      <button class="btn btn-verm" id="btnSelfie">Tirar selfie</button>
+      <button class="btn btn-claro" id="btnEnviarRosto">Enviar foto</button>
+      <input type="file" id="arqRosto" accept="image/*" class="oculto">
+    </div>
+  </div>
+
+  <div class="precos" id="precos"></div>
+
+  <div class="filtro-ativo oculto" id="filtroAtivo">
+    <img id="filtroImg" alt="">
+    <div><b id="filtroTxt"></b><div class="leve" style="color:#bbb;font-size:13px">Confira se são suas e adicione ao carrinho.</div></div>
+    <button class="btn btn-fantasma" style="margin-left:auto" id="limparFiltro">Ver todas</button>
+  </div>
+
+  <div class="abas" id="abas">
+    <button data-aba="todas" class="ativa">Fotos <span class="conta" id="cTodas"></span></button>
+    <button data-aba="minhas" class="oculto" id="abaMinhas">Minhas fotos <span class="conta" id="cMinhas"></span></button>
+    <button data-aba="sel">Selecionadas <span class="conta" id="cSel"></span></button>
+  </div>
+  <div class="galeria" id="galeria"></div>
+  <div id="sentinela" style="height:40px"></div>
+  <div style="height:90px"></div>
+</main>
+
+<div class="barra" id="barra">
+  <div class="barra-in">
+    <div>
+      <div class="resumo" id="barraResumo"></div>
+      <div class="dica" id="barraDica"></div>
+    </div>
+    <div class="acoes">
+      <button class="btn btn-fantasma" id="limparSel">Limpar</button>
+      <a class="btn btn-verm" id="finalizar" href="#">Finalizar compra</a>
+    </div>
+  </div>
+</div>
+
+<script>
+montarTopo();
+montarRodape();
+$('#iconeRosto').innerHTML = ICONE.rosto;
+
+const slug = params.get('e');
+let EV = null, CAR = null, ABA = 'todas', MINHAS = null, ORDEM = [], RENDER = 0;
+const LOTE = 60;
+
+carregarEvento(slug).then(async ev => {
+  EV = ev;
+  document.title = `${ev.nome} · Fotos · Rodrigo Padilha`;
+  if (ev.senhaHash && !(await liberado(ev))) return;
+  iniciar();
+}).catch(() => { $('#evNome').textContent = 'Evento não encontrado'; $('#facial').classList.add('oculto'); });
+
+async function sha256(t) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); }
+async function liberado(ev) {
+  if (storage('rp_acesso_' + ev.slug) === ev.senhaHash) return true;
+  $('#evNome').textContent = ev.nome;
+  const m = document.createElement('div'); m.className = 'modal';
+  m.innerHTML = `<form class="modal-caixa"><span class="rotulo leve">Evento privado</span><h2 class="titulo" style="margin:8px 0 14px">${esc(ev.nome)}</h2>
+    <div class="campo"><label>Senha do evento</label><input id="senhaEv" type="password" autocomplete="off" required></div>
+    <button class="btn btn-verm" style="width:100%">Entrar</button><p class="leve" id="senhaErro" style="color:var(--vermelho)"></p></form>`;
+  document.body.appendChild(m);
+  return new Promise(res => {
+    $('form', m).addEventListener('submit', async e => {
+      e.preventDefault();
+      if (await sha256($('#senhaEv').value.trim()) === ev.senhaHash) { storage('rp_acesso_' + ev.slug, ev.senhaHash); m.remove(); res(true); iniciar(); }
+      else $('#senhaErro').textContent = 'Senha incorreta.';
+    });
+  });
+}
+
+function iniciar() {
+  CAR = lerCarrinho(slug);
+  $('#evNome').textContent = EV.nome;
+  $('#evMeta').innerHTML = [dataBR(EV.data), [EV.local, EV.cidade].filter(Boolean).join(' · '), `${EV.fotos.length} fotos`].filter(Boolean).map(t => `<span>${esc(t)}</span>`).join('');
+  const desc = (EV.descontos || []).slice().sort((a, b) => a.qtd - b.qtd);
+  $('#precos').innerHTML = `
+    <div><span class="rotulo">Por foto</span><b>${moeda(EV.preco)}</b><small>alta resolução, sem marca d'água</small></div>
+    ${desc.map(d => `<div><span class="rotulo">A partir de ${d.qtd} fotos</span><b>${d.pct}% off</b><small>${moeda(EV.preco * (100 - d.pct) / 100)} cada</small></div>`).join('')}
+    ${EV.pacoteTodas ? `<div><span class="rotulo">Todas as fotos</span><b>${moeda(EV.pacoteTodas)}</b><small>${EV.fotos.length} fotos do evento</small></div>` : ''}`;
+  if (!EV.faces) $('#facial').classList.add('oculto');
+  ORDEM = EV.fotos;
+  desenharGaleria(true);
+  atualizarBarra();
+}
+
+/* ---------- grade justificada ---------- */
+function listaAtual() {
+  if (ABA === 'sel') return EV.fotos.filter(f => CAR.todas || CAR.fotos.includes(f.c));
+  if (ABA === 'minhas' && MINHAS) return EV.fotos.filter(f => MINHAS.has(f.c));
+  return EV.fotos;
+}
+function desenharGaleria(reiniciar) {
+  if (reiniciar) { $('#galeria').innerHTML = ''; RENDER = 0; SOBRA = []; ORDEM = listaAtual(); }
+  $('#cTodas').textContent = EV.fotos.length;
+  $('#cSel').textContent = CAR.todas ? EV.fotos.length : (CAR.fotos.length || '');
+  if (MINHAS) $('#cMinhas').textContent = MINHAS.size;
+  if (!ORDEM.length && reiniciar) { $('#galeria').innerHTML = `<div class="vazio">${ABA === 'sel' ? 'Você ainda não selecionou fotos. Toque no carrinho de uma foto para adicionar.' : 'Nenhuma foto aqui.'}</div>`; return; }
+  const lote = ORDEM.slice(RENDER, RENDER + LOTE);
+  RENDER += lote.length;
+  montarLinhas(lote, RENDER >= ORDEM.length);
+}
+function alturaAlvo() { return innerWidth < 600 ? 130 : innerWidth < 1000 ? 190 : 230; }
+let SOBRA = [];
+function montarLinhas(lote, ultimo) {
+  const W = $('#galeria').clientWidth, H = alturaAlvo(), G = 6;
+  let itens = SOBRA.concat(lote); SOBRA = [];
+  // remove a última linha incompleta desenhada antes (se houver) para recompor
+  let linha = [], soma = 0;
+  const frag = document.createDocumentFragment();
+  for (const f of itens) {
+    linha.push(f); soma += f.w / f.h;
+    if (soma * H + G * (linha.length - 1) >= W) { frag.appendChild(criarLinha(linha, (W - G * (linha.length - 1)) / soma)); linha = []; soma = 0; }
+  }
+  if (linha.length) { if (ultimo) frag.appendChild(criarLinha(linha, Math.min(H, (W - G * (linha.length - 1)) / soma))); else SOBRA = linha; }
+  $('#galeria').appendChild(frag);
+}
+function criarLinha(fotos, h) {
+  const l = document.createElement('div'); l.className = 'linha';
+  fotos.forEach(f => {
+    const d = document.createElement('div');
+    d.className = 'foto' + (estaNoCarrinho(f.c) ? ' sel' : '');
+    d.dataset.c = f.c;
+    d.style.width = (h * f.w / f.h) + 'px'; d.style.height = h + 'px';
+    d.innerHTML = `<img loading="lazy" src="eventos/${encodeURIComponent(slug)}/${f.t}" alt="Foto ${esc(f.c)}"><span class="cod">${esc(f.c)}</span><button class="add" aria-label="Adicionar ao carrinho">${estaNoCarrinho(f.c) ? ICONE.check : ICONE.carrinho}</button>`;
+    l.appendChild(d);
+  });
+  return l;
+}
+new IntersectionObserver(es => { if (es[0].isIntersecting && EV && RENDER < ORDEM.length) desenharGaleria(false); }, { rootMargin: '800px' }).observe($('#sentinela'));
+let tR; addEventListener('resize', () => { clearTimeout(tR); tR = setTimeout(() => { if (!EV) return; const n = RENDER; desenharGaleria(true); while (RENDER < n && RENDER < ORDEM.length) desenharGaleria(false); }, 250); });
+
+$('#galeria').addEventListener('click', e => {
+  const card = e.target.closest('.foto'); if (!card) return;
+  if (e.target.closest('.add')) { alternar(card.dataset.c); return; }
+  abrirLightbox(card.dataset.c);
+});
+$('#abas').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  $$('#abas button').forEach(x => x.classList.toggle('ativa', x === b));
+  ABA = b.dataset.aba; desenharGaleria(true);
+});
+
+/* ---------- carrinho ---------- */
+const estaNoCarrinho = c => CAR.todas || CAR.fotos.includes(c);
+function alternar(c) {
+  if (CAR.todas) { CAR.todas = false; CAR.fotos = EV.fotos.map(f => f.c); }
+  const i = CAR.fotos.indexOf(c);
+  if (i >= 0) CAR.fotos.splice(i, 1); else CAR.fotos.push(c);
+  salvarCarrinho(slug, CAR); marcarCards(); atualizarBarra();
+  if (ABA === 'sel') desenharGaleria(true);
+}
+function marcarCards() {
+  $$('.foto').forEach(d => { const s = estaNoCarrinho(d.dataset.c); d.classList.toggle('sel', s); $('.add', d).innerHTML = s ? ICONE.check : ICONE.carrinho; });
+  $('#cSel').textContent = CAR.todas ? EV.fotos.length : (CAR.fotos.length || '');
+}
+function atualizarBarra() {
+  const qtd = CAR.todas ? EV.fotos.length : CAR.fotos.length;
+  $('#barra').classList.toggle('ativa', qtd > 0);
+  if (!qtd) return;
+  const p = calcularPreco(EV, qtd, CAR.todas);
+  $('#barraResumo').innerHTML = `<b>${moeda(p.total)}</b>${p.desconto > 0 ? `<s>${moeda(p.subtotal)}</s>` : ''} ${p.todas ? 'pacote com todas as fotos' : `${qtd} foto${qtd > 1 ? 's' : ''}${p.pct ? ` · ${p.pct}% de desconto` : ''}`}`;
+  $('#barraDica').textContent = p.todas ? '' : proximoDesconto(EV, qtd);
+  $('#finalizar').href = `checkout.html?e=${encodeURIComponent(slug)}`;
+}
+$('#limparSel').addEventListener('click', () => { CAR = { fotos: [], todas: false }; salvarCarrinho(slug, CAR); marcarCards(); atualizarBarra(); if (ABA === 'sel') desenharGaleria(true); });
+$('#compartilhar').addEventListener('click', async () => {
+  const url = location.href.split('#')[0];
+  if (navigator.share) { try { await navigator.share({ title: EV.nome, text: `Fotos do evento ${EV.nome}`, url }); } catch (e) {} }
+  else { await navigator.clipboard.writeText(url); toast('Link do evento copiado!'); }
+});
+
+/* ---------- lightbox (detalhes da foto) ---------- */
+let LB = null;
+function abrirLightbox(c) {
+  const lista = listaAtual(); let i = lista.findIndex(f => f.c === c); if (i < 0) return;
+  if (!LB) {
+    LB = document.createElement('div'); LB.className = 'lb';
+    LB.innerHTML = `<div class="lb-caixa"><div class="lb-foto"><img alt=""><button class="lb-seta esq" aria-label="Anterior">${ICONE.esq}</button><button class="lb-seta dir" aria-label="Próxima">${ICONE.dir}</button></div>
+      <div class="lb-info"><div style="display:flex;justify-content:space-between;align-items:center"><span class="rotulo leve">Detalhes da foto</span><button class="lb-fechar" style="position:static;box-shadow:none;background:var(--cinza1)" aria-label="Fechar">${ICONE.fechar}</button></div>
+      <dl></dl><div class="preco"></div><button class="btn btn-verm lb-add"></button><div class="seguro">${ICONE.escudo} Pagamento por Pix, direto com o fotógrafo</div>
+      <div><span class="rotulo">O que está incluso</span><ul style="margin-top:8px"><li>Foto em alta resolução, sem marca d'água</li><li>Tratamento de cor e luz</li><li>Envio do link de download após a confirmação do Pix</li><li>Uso pessoal: pode postar e imprimir</li></ul></div>
+      <span class="leve" style="font-size:13px" id="lbPos"></span></div></div>`;
+    document.body.appendChild(LB);
+    LB.addEventListener('click', e => { if (e.target === LB || e.target.closest('.lb-fechar')) fecharLB(); });
+    $('.esq', LB).onclick = () => mostrar(-1); $('.dir', LB).onclick = () => mostrar(1);
+    $('.lb-add', LB).onclick = () => { alternar(LB.dataset.c); mostrar(0); };
+    addEventListener('keydown', e => { if (!LB || LB.classList.contains('oculto')) return; if (e.key === 'Escape') fecharLB(); if (e.key === 'ArrowLeft') mostrar(-1); if (e.key === 'ArrowRight') mostrar(1); });
+    let x0 = null; $('.lb-foto', LB).addEventListener('touchstart', e => x0 = e.touches[0].clientX, { passive: true });
+    $('.lb-foto', LB).addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 50) mostrar(dx < 0 ? 1 : -1); x0 = null; });
+  }
+  LB.classList.remove('oculto'); document.body.style.overflow = 'hidden';
+  function mostrar(d) {
+    const l = listaAtual(); i = (i + d + l.length) % l.length; const f = l[i]; LB.dataset.c = f.c;
+    $('img', LB).src = `eventos/${encodeURIComponent(slug)}/${f.p}`;
+    $('dl', LB).innerHTML = `<dt>Código</dt><dd style="margin:0">${esc(f.c)}</dd><dt>Resolução</dt><dd style="margin:0">${f.ow || f.w} × ${f.oh || f.h} px</dd>${f.mb ? `<dt>Tamanho</dt><dd style="margin:0">${f.mb} MB</dd>` : ''}${f.hora ? `<dt>Horário</dt><dd style="margin:0">${esc(f.hora)}</dd>` : ''}`;
+    $('.preco', LB).textContent = moeda(EV.preco);
+    const s = estaNoCarrinho(f.c);
+    $('.lb-add', LB).className = 'btn lb-add ' + (s ? 'btn-claro' : 'btn-verm');
+    $('.lb-add', LB).textContent = s ? 'Remover do carrinho' : 'Adicionar ao carrinho';
+    $('#lbPos').textContent = `${i + 1} de ${l.length}`;
+  }
+  mostrar(0);
+}
+function fecharLB() { LB.classList.add('oculto'); document.body.style.overflow = ''; }
+
+/* ---------- busca facial (roda no navegador, sem enviar a selfie) ---------- */
+const FACE_CDN = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.14';
+let faceProntos = null, FACES = null;
+function carregarFaceApi() {
+  if (faceProntos) return faceProntos;
+  faceProntos = new Promise((ok, erro) => {
+    const s = document.createElement('script'); s.src = FACE_CDN + '/dist/face-api.js';
+    s.onload = async () => {
+      try {
+        const m = FACE_CDN + '/model';
+        await Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(m), faceapi.nets.faceLandmark68Net.loadFromUri(m), faceapi.nets.faceRecognitionNet.loadFromUri(m)]);
+        FACES = await carregarJSON(`eventos/${encodeURIComponent(slug)}/faces.json`);
+        ok();
+      } catch (e) { erro(e); }
+    };
+    s.onerror = erro; document.head.appendChild(s);
+  });
+  return faceProntos;
+}
+function modalRosto(conteudo) {
+  const m = document.createElement('div'); m.className = 'modal';
+  m.innerHTML = `<div class="modal-caixa"><button class="lb-fechar" aria-label="Fechar" style="top:10px;right:10px;box-shadow:none;background:var(--cinza1)">${ICONE.fechar}</button>${conteudo}</div>`;
+  document.body.appendChild(m);
+  $('.lb-fechar', m).onclick = () => { m.dispatchEvent(new Event('fechar')); m.remove(); };
+  return m;
+}
+async function buscarRosto(fonte, miniatura) {
+  const m = modalRosto(`<span class="rotulo leve">Reconhecimento facial</span><h2 class="titulo" style="margin:10px 0">Procurando suas fotos</h2><p class="leve" id="rStatus"><span class="carregando"></span> Preparando…</p>`);
+  try {
+    $('#rStatus', m).innerHTML = '<span class="carregando"></span> Carregando reconhecimento (só na primeira vez)…';
+    await carregarFaceApi();
+    $('#rStatus', m).innerHTML = '<span class="carregando"></span> Analisando seu rosto…';
+    const det = await faceapi.detectSingleFace(fonte, new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: .4 })).withFaceLandmarks().withFaceDescriptor();
+    if (!det) { $('#rStatus', m).innerHTML = 'Não encontramos um rosto nessa imagem. Tente uma selfie de frente, com boa luz.'; return; }
+    const q = det.descriptor, achadas = new Set();
+    for (const [c, lista] of Object.entries(FACES)) for (const d of lista) {
+      let s = 0; for (let k = 0; k < 128; k++) { const t = q[k] - d[k]; s += t * t; }
+      if (Math.sqrt(s) < 0.52) { achadas.add(c); break; }
+    }
+    m.remove();
+    MINHAS = achadas;
+    $('#abaMinhas').classList.remove('oculto');
+    $('#filtroAtivo').classList.remove('oculto'); $('#filtroImg').src = miniatura;
+    $('#filtroTxt').textContent = achadas.size ? `Encontramos ${achadas.size} foto${achadas.size > 1 ? 's' : ''} com você` : 'Não encontramos fotos com esse rosto';
+    $$('#abas button').forEach(x => x.classList.toggle('ativa', x.dataset.aba === 'minhas'));
+    ABA = 'minhas'; desenharGaleria(true);
+    scrollTo({ top: $('#filtroAtivo').offsetTop - 90, behavior: 'smooth' });
+  } catch (e) { $('#rStatus', m).textContent = 'Não foi possível carregar o reconhecimento facial agora. Navegue pelas fotos ou tente de novo.'; }
+}
+$('#btnEnviarRosto').onclick = () => $('#arqRosto').click();
+$('#arqRosto').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const url = URL.createObjectURL(f); const img = new Image(); img.src = url; await img.decode();
+  buscarRosto(img, url); e.target.value = '';
+};
+$('#btnSelfie').onclick = async () => {
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 720 } } }); }
+  catch (e) { toast('Não conseguimos abrir a câmera. Use "Enviar foto".'); return; }
+  carregarFaceApi().catch(() => {});
+  const m = modalRosto(`<span class="rotulo leve">Selfie</span><h2 class="titulo" style="margin:10px 0 14px">Centralize seu rosto</h2><video autoplay playsinline muted></video><button class="btn btn-verm" style="width:100%;margin-top:14px" id="capturar">Capturar</button>`);
+  const v = $('video', m); v.srcObject = stream;
+  const parar = () => stream.getTracks().forEach(t => t.stop());
+  m.addEventListener('fechar', parar);
+  $('#capturar', m).onclick = () => {
+    const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+    c.getContext('2d').drawImage(v, 0, 0); parar(); m.remove();
+    buscarRosto(c, c.toDataURL('image/jpeg', .7));
+  };
+};
+$('#limparFiltro').onclick = () => {
+  MINHAS = null; $('#filtroAtivo').classList.add('oculto'); $('#abaMinhas').classList.add('oculto');
+  $$('#abas button').forEach(x => x.classList.toggle('ativa', x.dataset.aba === 'todas')); ABA = 'todas'; desenharGaleria(true);
+};
+</script>
+</body>
+</html>

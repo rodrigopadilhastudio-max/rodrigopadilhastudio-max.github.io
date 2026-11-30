@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meus pedidos · Rodrigo Padilha</title>
+<link rel="icon" href="assets/logo-preto.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Righteous&family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/estilo.css">
+<script src="config.js"></script>
+<script src="assets/app.js"></script>
+</head>
+<body>
+<main class="conteudo" id="area"></main>
+<script>
+montarTopo();
+montarRodape();
+const id = (params.get('id') || '').trim().toUpperCase();
+const SELO = { AGUARDANDO: ['esperando', 'Aguardando pagamento'], PAGO: ['pago', 'Pagamento confirmado'], ENTREGUE: ['pago', 'Fotos entregues'], CANCELADO: ['cancelado', 'Cancelado'] };
+
+function lista() {
+  const l = lerPedidos();
+  $('#area').innerHTML = `
+    <div class="secao-titulo"><h2><span class="ponto"></span>Meus pedidos</h2></div>
+    <form class="busca" id="consulta" style="max-width:520px;box-shadow:inset 0 0 0 1.5px var(--cinza3);margin-bottom:24px">
+      <input id="cod" placeholder="Código do pedido (ex.: RP3K9XA2B)" aria-label="Código do pedido"><button>Consultar</button>
+    </form>
+    ${l.length ? `<table class="tabela"><thead><tr><th>Pedido</th><th>Evento</th><th>Fotos</th><th class="dir">Total</th></tr></thead><tbody>
+      ${l.map(p => `<tr style="cursor:pointer" onclick="location.href='pedido.html?id=${p.id}'"><td><b>${esc(p.id)}</b><br><span class="leve" style="font-size:13px">${new Date(p.criado).toLocaleString('pt-BR')}</span></td><td>${esc(p.evento)}</td><td>${p.qtd}</td><td class="dir">${moeda(p.total)}</td></tr>`).join('')}
+      </tbody></table>` : '<div class="vazio">Os pedidos feitos neste aparelho aparecem aqui. Se você fez em outro, consulte pelo código.</div>'}`;
+  $('#consulta').onsubmit = e => { e.preventDefault(); const c = $('#cod').value.trim(); if (c) location.href = 'pedido.html?id=' + encodeURIComponent(c.toUpperCase()); };
+}
+
+async function detalhe() {
+  const local = lerPedidos().find(p => p.id === id);
+  const remoto = await consultarPedido(id);
+  const p = Object.assign({}, local || {}, remoto && remoto.ok ? remoto.pedido : {});
+  if (!p.id) { $('#area').innerHTML = `<div class="vazio">Pedido <b>${esc(id)}</b> não encontrado neste aparelho.${CFG.pedidosUrl ? '' : ''}<br><br><a class="btn btn-verm" href="https://wa.me/${CFG.whatsapp}?text=${encodeURIComponent('Olá! Quero saber do meu pedido ' + id)}" target="_blank" rel="noopener">Falar no WhatsApp</a></div>`; return; }
+  const [cls, txt] = SELO[p.status] || SELO.AGUARDANDO;
+  const pago = p.status === 'PAGO' || p.status === 'ENTREGUE';
+  $('#area').innerHTML = `
+    <a class="rotulo leve" href="pedido.html" style="text-decoration:none">← Meus pedidos</a>
+    <div class="secao-titulo" style="margin-top:14px;flex-wrap:wrap"><h2><span class="ponto"></span>Pedido ${esc(p.id)}</h2><span class="selo ${cls}">${txt}</span></div>
+    <div class="check">
+      <div class="painel-branco" id="principal"></div>
+      <div class="painel-branco">
+        <span class="rotulo">Resumo</span>
+        <table class="tabela" style="margin-top:12px"><tbody>
+          <tr><td>Evento</td><td class="dir">${esc(p.evento || '')}</td></tr>
+          <tr><td>Fotos</td><td class="dir">${p.todas ? 'Todas (' + p.qtd + ')' : p.qtd}</td></tr>
+          <tr><td>Cliente</td><td class="dir">${esc(p.nome || '')}</td></tr>
+        </tbody><tfoot><tr><td>Total</td><td class="dir">${moeda(p.total)}</td></tr></tfoot></table>
+        ${p.fotos && !p.todas ? `<p class="leve" style="font-size:13px;word-break:break-word">Códigos: ${p.fotos.map(esc).join(', ')}</p>` : ''}
+      </div>
+    </div>`;
+  const el = $('#principal');
+  if (pago && p.link) {
+    el.innerHTML = `<div class="pix"><span class="rotulo leve">Tudo certo!</span><h2 class="titulo" style="margin:10px 0">Suas fotos estão prontas</h2>
+      <p class="leve">Baixe em alta resolução, sem marca d'água.</p>
+      <a class="btn btn-verm" style="width:100%;padding:18px" href="${esc(p.link)}" target="_blank" rel="noopener">Baixar minhas fotos</a>
+      <p class="leve" style="font-size:13px">Dica: salve o link. Ele também foi enviado no seu WhatsApp.</p></div>`;
+  } else if (pago) {
+    el.innerHTML = `<div class="pix"><h2 class="titulo" style="margin:6px 0 10px">Pagamento confirmado</h2><p class="leve">Estou separando suas fotos. O link de download chega no seu WhatsApp e aparece aqui.</p></div>`;
+  } else if (p.status === 'CANCELADO') {
+    el.innerHTML = `<p class="leve">Este pedido foi cancelado. Dúvidas? <a href="https://wa.me/${CFG.whatsapp}" target="_blank" rel="noopener">Fale comigo no WhatsApp</a>.</p>`;
+  } else if (p.total) {
+    await mostrarPix(el, p);
+  }
+  // acompanha o status sozinho enquanto a página estiver aberta
+  if (CFG.pedidosUrl && !(pago && p.link)) setTimeout(detalhe, 20000);
+}
+id ? detalhe() : lista();
+</script>
+</body>
+</html>
