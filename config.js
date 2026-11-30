@@ -14,7 +14,7 @@ window.RP_CONFIG = {
   pixCidade: "PRESIDENTE DUTRA",       // cidade do recebedor (até 15 letras, sem acento)
 
   // ---- Pedidos: URL do Google Apps Script (planilha gratuita). Vazio = só WhatsApp ----
-  pedidosUrl: "",
+  pedidosUrl: "https://script.google.com/macros/s/AKfycbxk1dYKXplQmUTBJYzdBGsRF8wkt3asqDXnhljSxvH8wL-TBC39MZ_Qs1m-dQPmMV4n/exec",
 
   // Endereço público do site (usado no link do pedido enviado pelo WhatsApp)
   siteUrl: "https://rodrigopadilhastudio-max.github.io"
