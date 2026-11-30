@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Minhas vendas · Rodrigo Padilha</title>
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" href="assets/logo-preto.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Righteous&family=Lato:wght@300;400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/estilo.css">
+<style>
+  body{background:var(--cinza1)}
+  .ped{background:#fff;border-radius:var(--raio);padding:16px;margin-bottom:12px;display:grid;grid-template-columns:1.1fr 1fr 1.3fr;gap:16px;align-items:start}
+  .ped h3{font-family:var(--titulo);font-weight:400;margin:0;font-size:16px}
+  .ped .codigos{font-size:12px;color:var(--texto2);word-break:break-word;max-height:60px;overflow:auto}
+  .ped .acoes{display:flex;gap:6px;flex-wrap:wrap}
+  .ped .acoes .btn{padding:10px 12px;font-size:11px}
+  .ped input{width:100%;font:inherit;font-size:13px;padding:9px 10px;border:1.5px solid var(--cinza3);border-radius:8px}
+  .filtros{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap}
+  .filtros button{border:0;border-radius:999px;padding:8px 14px;background:#fff;font-family:var(--titulo);font-size:11px;letter-spacing:.12em;text-transform:uppercase}
+  .filtros button.ativa{background:var(--preto);color:#fff}
+  .tag{font-family:var(--titulo);letter-spacing:.2em;font-size:10px;background:var(--vermelho);color:#fff;border-radius:999px;padding:4px 9px;margin-left:10px}
+  @media(max-width:860px){.ped{grid-template-columns:1fr}}
+</style>
+<script src="config.js"></script>
+<script src="assets/app.js"></script>
+</head>
+<body>
+<header class="topo"><div class="topo-in">
+  <a class="logo" href="index.html"><img src="assets/logo-branco.png" alt="Rodrigo Padilha"></a><span class="tag">VENDAS</span>
+  <nav><a href="#" id="sair" class="oculto">Sair</a></nav>
+</div></header>
+<div class="faixa"></div>
+<main class="conteudo" id="area"></main>
+
+<script>
+montarRodape();
+const CHAVE_LS = 'rp_vendas_chave';
+// link de acesso: vendas.html#chave=SENHA (a senha fica só neste aparelho)
+const h = new URLSearchParams(location.hash.slice(1));
+if (h.get('chave')) { storage(CHAVE_LS, h.get('chave')); history.replaceState(null, '', location.pathname); }
+let TOKEN = storage(CHAVE_LS), PEDIDOS = [], FILTRO = 'AGUARDANDO';
+const EVC = {};
+const lerEv = slug => EVC[slug] || (EVC[slug] = carregarJSON(`eventos/${encodeURIComponent(slug)}/evento.json`).catch(() => null));
+const SELO_P = { AGUARDANDO: ['esperando', 'Aguardando Pix'], PAGO: ['pago', 'Pago · link gerado'], ENTREGUE: ['pago', 'Entregue'], CANCELADO: ['cancelado', 'Cancelado'] };
+
+function telaLogin(msg) {
+  $('#sair').classList.add('oculto');
+  $('#area').innerHTML = `<form class="painel-branco" id="login" style="max-width:420px;margin:30px auto">
+      <span class="rotulo leve">Área restrita</span><h2 class="titulo" style="margin:8px 0 16px">Minhas vendas</h2>
+      <div class="campo"><label>Senha de acesso</label><input id="senha" type="password" autocomplete="current-password" required></div>
+      <button class="btn btn-verm" style="width:100%">Entrar</button>
+      <p class="leve" style="font-size:13px">${msg ? esc(msg) : 'Use o link de acesso do painel (Configurações) ou a senha da planilha.'}</p></form>`;
+  $('#login').onsubmit = e => { e.preventDefault(); TOKEN = $('#senha').value.trim(); storage(CHAVE_LS, TOKEN); carregar(); };
+}
+$('#sair').onclick = e => { e.preventDefault(); try { localStorage.removeItem(CHAVE_LS); } catch (x) {} TOKEN = null; telaLogin('Você saiu deste aparelho.'); };
+
+async function carregar() {
+  if (!TOKEN) return telaLogin();
+  $('#area').innerHTML = '<p class="leve"><span class="carregando"></span> Buscando vendas…</p>';
+  try {
+    const j = await fetch(`${CFG.pedidosUrl}?acao=listar&token=${encodeURIComponent(TOKEN)}`).then(r => r.json());
+    if (!j.ok) { if (j.erro === 'token') { try { localStorage.removeItem(CHAVE_LS); } catch (x) {} return telaLogin('Senha incorreta.'); } throw new Error(j.erro); }
+    PEDIDOS = j.pedidos; $('#sair').classList.remove('oculto'); estrutura(); desenhar();
+  } catch (e) { $('#area').innerHTML = `<div class="vazio">Não consegui buscar as vendas (${esc(e.message)}). Tente de novo.</div>`; }
+}
+function estrutura() {
+  $('#area').innerHTML = `
+    <div class="secao-titulo"><h2><span class="ponto"></span>Minhas vendas</h2><button class="btn btn-claro" style="margin-left:auto" id="atualizar">Atualizar</button></div>
+    <div class="precos" id="resumo"></div>
+    <div class="filtros" id="filtros"><button data-f="AGUARDANDO">Aguardando Pix</button><button data-f="PAGO">Link gerado</button><button data-f="ENTREGUE">Entregues</button><button data-f="">Todas</button></div>
+    <div id="lista"></div>`;
+  $$('#filtros button').forEach(b => b.classList.toggle('ativa', b.dataset.f === FILTRO));
+  $('#filtros').onclick = e => { const b = e.target.closest('button'); if (!b) return; FILTRO = b.dataset.f; $$('#filtros button').forEach(x => x.classList.toggle('ativa', x === b)); desenhar(); };
+  $('#atualizar').onclick = carregar;
+  $('#lista').addEventListener('click', acao);
+}
+async function desenhar() {
+  const vend = PEDIDOS.filter(p => p.status === 'PAGO' || p.status === 'ENTREGUE');
+  const mes = new Date().toISOString().slice(0, 7);
+  const doMes = vend.filter(p => new Date(p.criado).toISOString().startsWith(mes));
+  $('#resumo').innerHTML = `
+    <div><span class="rotulo">Vendido no mês</span><b>${moeda(doMes.reduce((s, p) => s + p.total, 0))}</b><small>${doMes.length} pedido${doMes.length === 1 ? '' : 's'}</small></div>
+    <div><span class="rotulo">Aguardando Pix</span><b>${PEDIDOS.filter(p => p.status === 'AGUARDANDO').length}</b><small>confira no app do banco</small></div>
+    <div><span class="rotulo">Total vendido</span><b>${moeda(vend.reduce((s, p) => s + p.total, 0))}</b><small>${vend.reduce((s, p) => s + p.qtd, 0)} fotos</small></div>`;
+  const l = PEDIDOS.filter(p => !FILTRO || p.status === FILTRO);
+  if (!l.length) { $('#lista').innerHTML = '<div class="vazio">Nenhum pedido aqui.</div>'; return; }
+  const html = [];
+  for (const p of l) {
+    const ev = await lerEv(p.slug);
+    const cods = p.todas && ev ? ev.fotos.map(f => f.c) : p.fotos;
+    const [cls, txt] = SELO_P[p.status] || SELO_P.AGUARDANDO;
+    const liberado = (p.status === 'PAGO' || p.status === 'ENTREGUE') && p.link;
+    html.push(`<div class="ped" data-id="${esc(p.id)}">
+      <div><span class="rotulo leve">${new Date(p.criado).toLocaleString('pt-BR')}</span><h3>${esc(p.id)}</h3>
+        <div class="titulo" style="font-size:24px;margin:4px 0">${moeda(p.total)} <span class="leve" style="font-size:13px;font-family:var(--corpo);text-transform:none">no Pix</span></div>
+        <span class="selo ${cls}">${txt}</span>
+        <div style="margin-top:10px">${esc(p.nome)} · <a target="_blank" rel="noopener" href="https://wa.me/55${esc(p.whatsapp).replace(/^55/, '')}">${esc(p.whatsapp)}</a></div>
+        <div class="leve" style="font-size:14px">${esc(p.evento)}${p.obs ? ' · ' + esc(p.obs) : ''}</div></div>
+      <div><span class="rotulo leve">${p.todas ? 'Todas as fotos' : p.qtd + ' fotos escolhidas'}</span>
+        <div class="mini" style="grid-template-columns:repeat(auto-fill,minmax(52px,1fr));margin:8px 0">${cods.slice(0, 18).map(c => `<div><img loading="lazy" src="eventos/${encodeURIComponent(p.slug)}/thumbs/${encodeURIComponent(c)}.jpg" alt=""></div>`).join('')}${cods.length > 18 ? `<div style="display:grid;place-items:center;font-family:var(--titulo)">+${cods.length - 18}</div>` : ''}</div>
+        <div class="codigos">${cods.map(esc).join(', ')}</div></div>
+      <div>${liberado ? `
+          <span class="rotulo leve">Link liberado para o cliente</span>
+          <div style="margin:8px 0"><input readonly value="${esc(p.link)}"></div>
+          <div class="acoes"><button class="btn btn-verm" data-enviar>Enviar no WhatsApp</button><button class="btn btn-preto" data-copiar>Copiar link</button><a class="btn btn-claro" target="_blank" rel="noopener" href="${esc(p.link)}">Abrir</a></div>`
+        : p.status === 'CANCELADO' ? `<p class="leve">Pedido cancelado.</p><button class="btn btn-claro" data-reabrir>Reabrir</button>`
+        : `<p class="leve" style="margin:0 0 10px;font-size:14px">Confira no app do banco se caiu um Pix de <b>${moeda(p.total)}</b> (identificação <b>${esc(p.id)}</b>).</p>
+          <div class="acoes"><button class="btn btn-verm" data-liberar>Confirmar Pix e gerar link</button><button class="btn btn-claro" data-cancelar>Cancelar</button></div>
+          <div class="leve oculto" data-prog style="font-size:13px;margin-top:10px"></div>`}</div></div>`);
+  }
+  $('#lista').innerHTML = html.join('');
+}
+async function chamar(dados) {
+  const r = await fetch(CFG.pedidosUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token: TOKEN, ...dados }) }).then(r => r.json());
+  return r;
+}
+async function atualizar(p, dados) { const r = await chamar({ acao: 'atualizar', id: p.id, ...dados }); if (!r.ok) throw new Error(r.erro); Object.assign(p, dados); }
+function msgEntrega(p) {
+  return `Olá, ${(p.nome || '').split(' ')[0]}! ✅ Pagamento confirmado.\n\nSuas fotos do *${p.evento}* estão liberadas em alta resolução, sem marca d'água. É só abrir e baixar:\n${p.link}\n\nPedido ${p.id}. Obrigado pela confiança! 📸\nRodrigo Padilha · @${CFG.instagram}`;
+}
+async function acao(e) {
+  const b = e.target.closest('button'); if (!b) return;
+  const card = e.target.closest('.ped'); const p = PEDIDOS.find(x => x.id === card.dataset.id);
+  try {
+    if (b.dataset.liberar !== undefined) {
+      if (!confirm(`Confirmar que o Pix de ${moeda(p.total)} do pedido ${p.id} caiu na sua conta?`)) return;
+      b.disabled = true; const prog = $('[data-prog]', card); prog.classList.remove('oculto');
+      prog.innerHTML = '<span class="carregando"></span> Copiando as fotos no Google Drive e gerando o link…';
+      const ev = await lerEv(p.slug);
+      const mapa = ev ? Object.fromEntries(ev.fotos.map(f => [f.c, f.o || f.c + '.jpg'])) : {};
+      const cods = p.todas && ev ? ev.fotos.map(f => f.c) : p.fotos;
+      const arquivos = cods.map(c => mapa[c] || c + '.jpg');
+      let r = await chamar({ acao: 'liberar', id: p.id, slug: p.slug, arquivos, siteUrl: CFG.siteUrl });
+      if (!r.ok && r.erro === 'faltando') {
+        const todas = r.faltando.length === arquivos.length;
+        if (todas || !confirm(`Estes originais ainda não estão no Drive: ${r.faltando.join(', ')}.\n\nGerar o link só com as outras fotos? (Para incluir todas, use "Originais no Drive" no painel do computador principal.)`)) {
+          prog.textContent = `Os originais deste evento ainda não estão no Drive. No computador principal, abra o painel e clique em "Originais no Drive" no evento. Faltando: ${r.faltando.join(', ')}`;
+          b.disabled = false; return;
+        }
+        r = await chamar({ acao: 'liberar', id: p.id, slug: p.slug, arquivos, siteUrl: CFG.siteUrl, mesmoAssim: true });
+      }
+      if (!r.ok) throw new Error(r.erro);
+      Object.assign(p, { status: 'PAGO', link: r.link }); toast('Link gerado! Agora envie para o cliente.'); desenhar();
+    }
+    if (b.dataset.copiar !== undefined) { await navigator.clipboard.writeText(p.link); toast('Link copiado'); }
+    if (b.dataset.enviar !== undefined) {
+      window.open(linkWhats('55' + String(p.whatsapp).replace(/^55/, ''), msgEntrega(p)), '_blank');
+      if (p.status !== 'ENTREGUE') { await atualizar(p, { status: 'ENTREGUE' }); desenhar(); }
+    }
+    if (b.dataset.cancelar !== undefined && confirm('Cancelar este pedido?')) { await atualizar(p, { status: 'CANCELADO' }); desenhar(); }
+    if (b.dataset.reabrir !== undefined) { await atualizar(p, { status: 'AGUARDANDO' }); desenhar(); }
+  } catch (er) { b.disabled = false; toast('Erro: ' + er.message, 5000); }
+}
+carregar();
+</script>
+</body>
+</html>
